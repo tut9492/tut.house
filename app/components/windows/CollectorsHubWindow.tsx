@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useLoginWithAbstract } from '@abstract-foundation/agw-react';
 import { useAccount, useSignMessage } from 'wagmi';
+import { isAddress } from 'viem';
 import AudioControls from '../audio/AudioControls';
 import { cdnImg } from '../../lib/img';
 import DesignPageWizard, { type WizardArt } from './DesignPageWizard';
@@ -133,6 +134,25 @@ function isRestrictedBrowser() {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   return /(Discord|Twitter|FBAN|FBAV|FB_IAB|Instagram|Telegram|Line\/|MicroMessenger|GSA\/|Snapchat|TikTok|Musical)/i.test(ua);
+}
+
+// A phone browser that exposes window.ethereum is a wallet app's built-in browser (MetaMask, Trust,
+// Coinbase…). Those often block the Abstract popup silently, so we show a way out next to the attempt.
+function isWalletAppBrowser() {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') && !!window.ethereum;
+}
+const WALLET_APP_HINT =
+  'If nothing opens: wallet app browsers block the Abstract pop-up. Open tut.house in Safari or Chrome and use “Only have your Abstract wallet?” instead.';
+
+// Pasted receiving address: 0x + 40 hex. A mixed-case paste must pass its checksum, which catches typos.
+function checkPastedAddress(raw: string): { address: string; error: string } {
+  const a = raw.trim();
+  if (!a) return { address: '', error: 'Paste the Ethereum address that should receive.' };
+  if (!/^0x[a-fA-F0-9]{40}$/.test(a)) return { address: '', error: 'That is not a full Ethereum address. It starts with 0x and is 42 characters long.' };
+  if (/^0x0{40}$/.test(a)) return { address: '', error: 'That is the empty address. Paste your own wallet address.' };
+  if (!isAddress(a)) return { address: '', error: 'That address has a typo in it (the capital letters do not match). Copy it again from your wallet.' };
+  return { address: a.toLowerCase(), error: '' };
 }
 
 // In-app webviews (Discord/X/Telegram/etc.) can't open the Privy popup at all — send them to a real browser.
@@ -300,6 +320,14 @@ const HUB_CSS = `
 #collectors-hub .fm-err { font:600 10.5px/1.4 var(--sans); color:#9a3b3b; }
 #collectors-hub .fm-signin { display:flex; flex-direction:column; align-items:center; gap:12px; }
 #collectors-hub .fm-signin .sub { font:400 12.5px/1.5 var(--sans); color:var(--label); text-align:center; max-width:24ch; }
+#collectors-hub .fm-alt { border:none; background:none; padding:2px 4px; font:600 12px/1.4 var(--sans); color:var(--label); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+#collectors-hub .fm-alt:disabled { opacity:.5; cursor:default; }
+#collectors-hub .fm-paste { display:flex; flex-direction:column; align-items:center; gap:10px; width:100%; max-width:340px; min-width:0; }
+#collectors-hub .fm-paste .sub { max-width:none; }
+#collectors-hub .fm-paste .note { margin-top:0; width:100%; box-sizing:border-box; }
+#collectors-hub .fm-paste-h { font:700 11px/1.3 var(--sans); letter-spacing:.06em; text-transform:uppercase; color:var(--label); }
+#collectors-hub .fm-paste-in { width:100%; min-width:0; box-sizing:border-box; border:2.5px solid #000; border-radius:9px; background:#fff; color:#161616; font:600 16px/1.2 var(--mono); padding:10px 11px; }
+#collectors-hub .fm-addr { display:block; width:100%; box-sizing:border-box; margin-top:6px; padding:9px 10px; border:2px solid #000; border-radius:9px; background:#fff; color:#161616; font:700 13px/1.5 var(--mono); word-break:break-all; overflow-wrap:anywhere; text-align:center; }
 #collectors-hub .btn-navy { border:3px solid #000; border-radius:9px; background:var(--navy); color:#fff; font:600 13.5px/1 var(--sans); padding:12px 22px; cursor:pointer; box-shadow:3px 3px 0 0 rgba(20,16,30,.24); }
 #collectors-hub .btn-navy:hover { background:#171d28; }
 #collectors-hub .btn-navy:disabled { opacity:.6; cursor:default; }
@@ -498,6 +526,12 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
   const [unlinking, setUnlinking] = useState('');        // address currently being removed
   const [linkedWallets, setLinkedWallets] = useState<string[]>([]);
   const agwFinishing = useRef(false);
+  // Abstract-only link: the AGW connects and signs, the Ethereum address is pasted (no EVM sign-in).
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteValue, setPasteValue] = useState('');
+  const [pasteConfirm, setPasteConfirm] = useState('');   // validated address awaiting the holder's OK
+  const [pasteDone, setPasteDone] = useState<{ agw: string; eth: string } | null>(null);
+  const pasteTarget = useRef('');                          // confirmed address for the AGW flow in flight
   const discordAssigning = useRef(false);
 
   useEffect(() => {
@@ -694,10 +728,15 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
     if (agwFinishing.current) return;
     agwFinishing.current = true;
     try {
-      const primary = (session?.wallet || wallet).toLowerCase();
+      const pasted = pasteTarget.current;                // set only by the Abstract-only flow
+      const primary = (pasted || session?.wallet || wallet).toLowerCase();
       const linked = address.toLowerCase();
       if (!/^0x[a-f0-9]{40}$/.test(primary)) throw new Error('Sign in with your main wallet first, then add Abstract.');
-      if (primary === linked) throw new Error('That Abstract wallet is already your primary wallet.');
+      if (primary === linked) {
+        throw new Error(pasted
+          ? 'That is your Abstract wallet address. Paste the Ethereum wallet that should receive instead.'
+          : 'That Abstract wallet is already your primary wallet.');
+      }
       setStatus('signing');
       const message = buildLinkMessage(primary, linked);
       const signature = await signMessageAsync({ message });
@@ -708,14 +747,24 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'Could not add Abstract wallet.');
-      setLinkedWallets(Array.isArray(data.linkedWallets) ? data.linkedWallets : []);
-      setStatus('verified');
-      await loadCollectorDashboard(primary); // recompute combined EVM + Abstract score/holdings
+      setError('');
+      if (pasted) {
+        // No EVM sign-in happened, so there is no session to hydrate: just confirm the link.
+        setPasteDone({ agw: linked, eth: primary });
+        setPasteConfirm('');
+        setPasteValue('');
+        setStatus('idle');
+      } else {
+        setLinkedWallets(Array.isArray(data.linkedWallets) ? data.linkedWallets : []);
+        setStatus('verified');
+        await loadCollectorDashboard(primary); // recompute combined EVM + Abstract score/holdings
+      }
     } catch (err) {
       setStatus(session ? 'verified' : 'idle');
       setError(friendlyAbstractError(err));
     } finally {
       setAgwPending(false);
+      pasteTarget.current = '';
       agwFinishing.current = false;
       try { if (agwConnected) agwLogout(); } catch { /* reset AGW connection for the next add */ }
     }
@@ -725,7 +774,8 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
     if (!session) { setError('Sign in with your main wallet first, then add Abstract.'); return; }
     // In-app browsers can't open the Privy popup — tell the user before it fails with a raw error.
     if (isRestrictedBrowser()) { setError(ABSTRACT_INAPP_MSG); return; }
-    setError('');
+    setError(isWalletAppBrowser() ? WALLET_APP_HINT : '');
+    pasteTarget.current = '';
     setAgwPending(true);
     setStatus('connecting');
     try {
@@ -737,6 +787,37 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
     } catch (err) {
       setAgwPending(false);
       setStatus(session ? 'verified' : 'idle');
+      setError(friendlyAbstractError(err));
+    }
+  };
+
+  // Abstract-only link, step 1: check the pasted address and show it back for the holder to confirm.
+  const reviewPasted = () => {
+    const { address, error: problem } = checkPastedAddress(pasteValue);
+    setPasteDone(null);
+    setError(problem);
+    setPasteConfirm(address);
+  };
+
+  // Step 2: connect the Abstract wallet and have IT sign the link to the confirmed address. The holder
+  // of the asset names where it goes, so the pasted address needs no signature of its own.
+  const linkAbstractToPasted = async () => {
+    if (!pasteConfirm) return;
+    if (isRestrictedBrowser()) { setError(ABSTRACT_INAPP_MSG); return; }
+    setError(isWalletAppBrowser() ? WALLET_APP_HINT : '');
+    pasteTarget.current = pasteConfirm;
+    setAgwPending(true);
+    setStatus('connecting');
+    try {
+      if (agwConnected && agwAddress) {
+        await linkAgw(agwAddress);
+        return;
+      }
+      await agwLogin();
+    } catch (err) {
+      pasteTarget.current = '';
+      setAgwPending(false);
+      setStatus('idle');
       setError(friendlyAbstractError(err));
     }
   };
@@ -1090,6 +1171,52 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
                   <button className="btn-navy" onClick={connectAndVerify} disabled={busy}>
                     {walletActionLabel}
                   </button>
+                  {!pasteOpen ? (
+                    <button type="button" className="fm-alt" onClick={() => { setPasteOpen(true); setError(''); }} disabled={busy}>
+                      Only have your Abstract wallet?
+                    </button>
+                  ) : (
+                    <div className="fm-paste">
+                      {pasteDone ? (
+                        <>
+                          <div className="note ok">
+                            Linked. Abstract wallet {shortWallet(pasteDone.agw)} will be claimable at:
+                            <span className="fm-addr">{pasteDone.eth}</span>
+                          </div>
+                          <button type="button" className="fm-alt" onClick={() => setPasteDone(null)}>Link another Abstract wallet</button>
+                        </>
+                      ) : pasteConfirm ? (
+                        <>
+                          <div className="fm-paste-h">Check every character</div>
+                          <span className="fm-addr">{pasteConfirm}</span>
+                          <div className="sub">Assets in your Abstract wallet will be claimable at this Ethereum address. Your Abstract wallet signs to confirm — a signature, never a transaction.</div>
+                          <button type="button" className="btn-navy" onClick={linkAbstractToPasted} disabled={busy}>
+                            {status === 'connecting' ? 'Connecting…' : status === 'signing' ? 'Check Abstract…' : 'Connect Abstract and sign'}
+                          </button>
+                          <button type="button" className="fm-alt" onClick={() => { setPasteConfirm(''); setError(''); }} disabled={busy}>Change address</button>
+                        </>
+                      ) : (
+                        <>
+                          <label className="fm-paste-h" htmlFor="fm-paste-input">Ethereum address to receive</label>
+                          <input
+                            id="fm-paste-input"
+                            className="fm-paste-in"
+                            value={pasteValue}
+                            onChange={(e) => setPasteValue(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') reviewPasted(); }}
+                            placeholder="0x…"
+                            inputMode="text"
+                            autoComplete="off"
+                            autoCapitalize="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                          />
+                          <button type="button" className="btn-navy" onClick={reviewPasted}>Continue</button>
+                          <button type="button" className="fm-alt" onClick={() => { setPasteOpen(false); setError(''); }}>Back</button>
+                        </>
+                      )}
+                    </div>
+                  )}
                   {error && <div className="note err">{error}</div>}
                 </div>
               )}
