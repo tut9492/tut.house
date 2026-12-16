@@ -426,6 +426,7 @@ const HUB_CSS = `
 #collectors-hub .note { margin-top:12px; font:400 12px/1.5 var(--sans); padding:9px 11px; border-radius:8px; border:2px solid; }
 #collectors-hub .note.ok { color:#3a6b40; background:#f2f8ef; border-color:#bcdcb2; }
 #collectors-hub .note.info { color:#3a44a0; background:#f1f2fe; border-color:#cdd2fb; }
+#collectors-hub .note.snap a { color:inherit; font-weight:600; }
 #collectors-hub .note.err { color:#9a3b3b; background:#fdf1f1; border-color:#f2d3d3; }
 #collectors-hub .steps { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:13px; }
 #collectors-hub .step { border:2px solid #000; border-radius:7px; padding:8px 4px; text-align:center; background:#f4f4f2; }
@@ -1220,6 +1221,10 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
                   {error && <div className="note err">{error}</div>}
                 </div>
               )}
+              <div className="note info snap">
+                Abstractions snapshot taken Dec 16, 2026. Wallets linked after this do not change the migration.{' '}
+                <a href="/abstractions">See your pieces</a>
+              </div>
             </div>
           </div>
 
