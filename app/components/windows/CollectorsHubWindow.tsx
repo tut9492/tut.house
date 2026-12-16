@@ -148,7 +148,7 @@ const WALLET_APP_HINT =
 // Pasted receiving address: 0x + 40 hex. A mixed-case paste must pass its checksum, which catches typos.
 function checkPastedAddress(raw: string): { address: string; error: string } {
   const a = raw.trim();
-  if (!a) return { address: '', error: 'Paste the Ethereum address that should receive.' };
+  if (!a) return { address: '', error: 'Paste the Ethereum address to link.' };
   if (!/^0x[a-fA-F0-9]{40}$/.test(a)) return { address: '', error: 'That is not a full Ethereum address. It starts with 0x and is 42 characters long.' };
   if (/^0x0{40}$/.test(a)) return { address: '', error: 'That is the empty address. Paste your own wallet address.' };
   if (!isAddress(a)) return { address: '', error: 'That address has a typo in it (the capital letters do not match). Copy it again from your wallet.' };
@@ -735,7 +735,7 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
       if (!/^0x[a-f0-9]{40}$/.test(primary)) throw new Error('Sign in with your main wallet first, then add Abstract.');
       if (primary === linked) {
         throw new Error(pasted
-          ? 'That is your Abstract wallet address. Paste the Ethereum wallet that should receive instead.'
+          ? 'That is your Abstract wallet address. Paste your Ethereum wallet instead.'
           : 'That Abstract wallet is already your primary wallet.');
       }
       setStatus('signing');
@@ -1181,7 +1181,7 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
                       {pasteDone ? (
                         <>
                           <div className="note ok">
-                            Linked. Abstract wallet {shortWallet(pasteDone.agw)} will be claimable at:
+                            Linked. Abstract wallet {shortWallet(pasteDone.agw)} is now linked to:
                             <span className="fm-addr">{pasteDone.eth}</span>
                           </div>
                           <button type="button" className="fm-alt" onClick={() => setPasteDone(null)}>Link another Abstract wallet</button>
@@ -1190,7 +1190,7 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
                         <>
                           <div className="fm-paste-h">Check every character</div>
                           <span className="fm-addr">{pasteConfirm}</span>
-                          <div className="sub">Assets in your Abstract wallet will be claimable at this Ethereum address. Your Abstract wallet signs to confirm — a signature, never a transaction.</div>
+                          <div className="sub">Your Abstract wallet signs to confirm the link — a signature, never a transaction.</div>
                           <button type="button" className="btn-navy" onClick={linkAbstractToPasted} disabled={busy}>
                             {status === 'connecting' ? 'Connecting…' : status === 'signing' ? 'Check Abstract…' : 'Connect Abstract and sign'}
                           </button>
@@ -1198,7 +1198,7 @@ export default function CollectorsHubWindow({ onClose, onClick, zIndex }: Collec
                         </>
                       ) : (
                         <>
-                          <label className="fm-paste-h" htmlFor="fm-paste-input">Ethereum address to receive</label>
+                          <label className="fm-paste-h" htmlFor="fm-paste-input">Ethereum address to link</label>
                           <input
                             id="fm-paste-input"
                             className="fm-paste-in"
