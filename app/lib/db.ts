@@ -125,6 +125,16 @@ export async function getLinkedWallets(primary: string): Promise<string[]> {
   return rows.map((r) => r.linked_wallet.toLowerCase());
 }
 
+// The primary collector wallet a linked address belongs to (lowercased), or null if it is not linked.
+export async function getPrimaryForLinked(linked: string): Promise<string | null> {
+  if (!process.env.DATABASE_URL) return null;
+  const sql = client();
+  const rows = (await sql`
+    SELECT primary_wallet FROM collector_links WHERE linked_wallet = ${linked.toLowerCase()} LIMIT 1
+  `) as { primary_wallet: string }[];
+  return rows.length ? rows[0].primary_wallet.toLowerCase() : null;
+}
+
 // True if `candidate` is already spoken for by a DIFFERENT collector — it's someone else's primary
 // (has a profile or owns links) or already linked elsewhere — so one wallet's holdings can't be
 // double-counted across two collectors.

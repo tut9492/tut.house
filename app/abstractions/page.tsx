@@ -12,6 +12,7 @@ type Result = {
   ownCount: number;
   linkedCount: number;
   tokens: { id: number; image: string }[];
+  tee: { held: number; heldLinked: number; redeemed: number; status: 'same' | 'linked-primary' | 'linked-abstract' | 'unlinked'; mappedTo: string } | null;
 };
 
 function shortWallet(w: string) {
@@ -74,6 +75,22 @@ html::-webkit-scrollbar { display:none; }
 #ab-page .pc img { display:block; width:100%; height:100%; object-fit:cover; }
 #ab-page .pc .cap { border-top:2.5px solid #000; background:#fff; padding:8px 9px; font:700 11px/1 var(--mono); letter-spacing:.04em; color:#20202a; }
 
+#ab-page .tee { margin-top:22px; border:2.5px solid #000; border-radius:9px; overflow:hidden; background:#fff; box-shadow:2px 3px 0 0 rgba(20,16,30,.2); display:grid; grid-template-columns:150px 1fr; }
+#ab-page .tee .ph { background:#f1f0ee; border-right:2.5px solid #000; }
+#ab-page .tee .ph { display:flex; align-items:center; }
+#ab-page .tee .ph img { display:block; width:100%; height:auto; aspect-ratio:1/1; object-fit:cover; }
+#ab-page .tee .tx { padding:14px 16px; display:flex; flex-direction:column; gap:10px; justify-content:center; min-width:0; }
+#ab-page .tee .k { font:700 9px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--label); margin-bottom:5px; }
+#ab-page .tee .nm { font:700 16px/1.2 var(--sans); color:#20202a; }
+#ab-page .tee .nums { display:flex; gap:22px; flex-wrap:wrap; }
+#ab-page .tee .nums div { display:flex; align-items:baseline; gap:7px; }
+#ab-page .tee .nums b { font:800 30px/1 var(--mono); font-variant-numeric:tabular-nums; color:#20202a; }
+#ab-page .tee .nums span { font:600 13px/1 var(--sans); color:#4a4a52; }
+#ab-page .tee .st { font:500 13px/1.5 var(--sans); color:#20202a; }
+#ab-page .tee .st.warn { background:#fdf1dc; border:2px solid #000; border-radius:7px; padding:8px 10px; }
+#ab-page .tee .st code { font:600 12.5px/1 var(--mono); }
+#ab-page .tee .st a { color:inherit; font-weight:600; }
+
 #ab-page .foot { max-width:760px; margin:16px auto 0; text-align:center; font:400 12px/1.5 var(--sans); color:#5f5f68; }
 
 @media (max-width:560px) {
@@ -83,6 +100,9 @@ html::-webkit-scrollbar { display:none; }
   #ab-page .grid { grid-template-columns:repeat(2,1fr); gap:10px; }
   #ab-page .count .n { font-size:38px; }
   #ab-page .count .w { margin-left:0; width:100%; }
+  #ab-page .tee { grid-template-columns:96px 1fr; }
+  #ab-page .tee .nums { gap:14px; }
+  #ab-page .tee .nums b { font-size:26px; }
 }
 @media (prefers-reduced-motion:reduce){ #ab-page * { transition-duration:.001ms !important; } }
 `;
@@ -99,6 +119,19 @@ function statusLine(r: Result) {
         : { warn: false, text: <>Held in your linked Abstract wallet. Your new pieces will be sent to this address.</> };
     default:
       return { warn: false, text: <>Your new pieces will be sent to this same address.</> };
+  }
+}
+
+function teeLine(t: NonNullable<Result['tee']>) {
+  switch (t.status) {
+    case 'unlinked':
+      return { warn: true, text: <>This Abstract wallet is not linked yet. Link it in the <Link href="/">Collectors Hub</Link> to map your shirt to your Ethereum wallet.</> };
+    case 'linked-abstract':
+      return { warn: false, text: <>Mapped to your linked wallet <code>{shortWallet(t.mappedTo)}</code>.</> };
+    case 'linked-primary':
+      return { warn: false, text: <>{t.heldLinked} held in your linked wallet. Mapped to this address.</> };
+    default:
+      return { warn: false, text: <>Mapped to this address.</> };
   }
 }
 
@@ -130,6 +163,24 @@ export default function AbstractionsPage() {
   };
 
   const line = result && result.tokens.length ? statusLine(result) : null;
+  const tee = result?.tee && result.tee.held + result.tee.redeemed > 0 ? result.tee : null;
+  const teeStatus = tee && tee.held > 0 ? teeLine(tee) : null;
+  const teeBlock = tee ? (
+    <div className="tee">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <div className="ph"><img alt="TUT RWA F-001 T-shirt" src="/assets/images/rwa-f-001.webp" /></div>
+      <div className="tx">
+        <div><div className="k">Tut Tee</div><div className="nm">TUT™ RWA F-001</div></div>
+        <div className="nums">
+          {tee.held > 0 && <div><b>{tee.held}</b><span>held now</span></div>}
+          {tee.redeemed > 0 && <div><b>{tee.redeemed}</b><span>redeemed</span></div>}
+        </div>
+        {teeStatus
+          ? <div className={`st${teeStatus.warn ? ' warn' : ''}`}>{teeStatus.text}</div>
+          : <div className="st">Your redeemed shirt is on record for this wallet.</div>}
+      </div>
+    </div>
+  ) : null;
 
   return (
     <main id="ab-page">
@@ -144,7 +195,7 @@ export default function AbstractionsPage() {
         <div className="bar"><span className="t">Abstractions snapshot</span><span className="ctl"><b>X</b><b>_</b></span></div>
 
         <div className="lede">
-          The <b>Abstractions</b> snapshot has been taken and is final. Paste your wallet address to see the pieces you held.
+          The <b>Abstractions</b> snapshot has been taken and is final. Paste your wallet address to see the pieces you held, and your Tut Tee.
         </div>
         <div className="facts">
           <span>Taken Dec 16, 2026</span><span>999 pieces</span><span>545 holders</span><span className="final">Final</span>
@@ -170,7 +221,10 @@ export default function AbstractionsPage() {
         ) : !result ? (
           <div className="idle">{loading ? 'Reading the snapshot…' : 'Your pieces will show here.'}</div>
         ) : !result.tokens.length ? (
-          <div className="res"><div className="note none">No Abstractions at the snapshot for <code>{shortWallet(result.address)}</code>.</div></div>
+          <div className="res">
+            <div className="note none">No Abstractions at the snapshot for <code>{shortWallet(result.address)}</code>.</div>
+            {teeBlock}
+          </div>
         ) : (
           <div className="res">
             <div className="count">
@@ -188,11 +242,12 @@ export default function AbstractionsPage() {
                 </div>
               ))}
             </div>
+            {teeBlock}
           </div>
         )}
       </div>
 
-      <div className="foot">Read from the Abstract chain at block 90338663. Nothing to sign and no wallet to connect.</div>
+      <div className="foot">Abstractions are read from the Abstract chain at block 90338663. The Tut Tee is read live. Nothing to sign and no wallet to connect.</div>
     </main>
   );
 }
