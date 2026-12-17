@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import snapshot from '@/app/lib/abstractions-snapshot.json';
+import { getTutTee, type TutTee } from '@/app/lib/tutTee';
 
 // Lookup against the FINAL Abstractions holder snapshot (Abstract block 90338663, 2026-12-16).
 // Static data baked into the build: no chain call, no database, no sign-in. The snapshot never changes,
-// so wallets linked on the Collectors Hub after it are deliberately not consulted here.
+// so wallets linked on the Collectors Hub after it are deliberately not consulted for Abstractions.
+// The Tut Tee part of the answer is different: it is read live (chain balance + current Hub links).
 //
 // holders[i] = [address, 'r' regular | 'a' Abstract wallet | 'c' contract, destination ('' = none)]
 // tokens[id] = [holder index, image url]
@@ -43,6 +45,14 @@ export async function GET(request: NextRequest) {
     destination = me && me[1] === 'r' ? address : '';
   }
 
+  // Tut Tee: live. A failure here must not take the Abstractions answer down with it.
+  let tee: TutTee | null = null;
+  try {
+    tee = await getTutTee(address);
+  } catch {
+    tee = null;
+  }
+
   const ids = [...own, ...via].sort((a, b) => a - b);
   return NextResponse.json(
     {
@@ -52,7 +62,8 @@ export async function GET(request: NextRequest) {
       ownCount: own.length,
       linkedCount: via.length,
       tokens: ids.map((id) => ({ id, image: TOKENS[String(id)][1] })),
+      tee,
     },
-    { headers: { 'Cache-Control': 'public, max-age=300, s-maxage=86400' } },
+    { headers: { 'Cache-Control': 'public, max-age=30, s-maxage=60' } },
   );
 }
